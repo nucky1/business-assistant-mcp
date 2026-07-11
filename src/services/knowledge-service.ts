@@ -1,15 +1,32 @@
 import { AuthService } from '../auth/auth-service.js';
 import { env } from '../config/env.js';
+import type {
+  AssistantSettingsOutput,
+  AuditListInput,
+  AuditListOutput,
+  ChangeOperation,
+  KnowledgeCancelChangeOutput,
+  KnowledgeCommitChangeInput,
+  KnowledgeCommitChangeOutput,
+  KnowledgeConflict,
+  KnowledgeListInput,
+  KnowledgeListOutput,
+  KnowledgeNormalizedPayload,
+  KnowledgePayload,
+  KnowledgePrepareChangeInput,
+  KnowledgePrepareChangeOutput,
+  KnowledgeSearchInput,
+  KnowledgeSearchOutput,
+  KnowledgeTargetSnapshot,
+  OnboardingGetStatusOutput,
+  OnboardingPrepareSubmissionInput,
+  OnboardingPrepareSubmissionOutput
+} from '../contracts/index.js';
 import { AppError } from '../errors/app-error.js';
 import { validateKnowledgePayload } from '../guardrails/knowledge-guardrail.js';
 import { BusinessRepository } from '../repositories/business-repository.js';
 import { KnowledgeRepository } from '../repositories/knowledge-repository.js';
-import type {
-  ChangeOperation,
-  GuardrailResult,
-  KnowledgePayload,
-  RequestContext
-} from '../types/domain.js';
+import type { GuardrailResult, RequestContext } from '../types/domain.js';
 import { generateConfirmationToken, hashConfirmationToken } from '../utils/security.js';
 
 const SAFE_EMPTY_GUARDRAIL: GuardrailResult = {
@@ -30,12 +47,7 @@ export class KnowledgeService {
     return { userId: context.user.id, accessToken: context.authToken };
   }
 
-  async search(context: RequestContext, input: {
-    query: string;
-    businessId?: string;
-    includeInternal?: boolean;
-    limit?: number;
-  }): Promise<Record<string, unknown>> {
+  async search(context: RequestContext, input: KnowledgeSearchInput): Promise<KnowledgeSearchOutput> {
     const limit = Math.min(input.limit ?? 5, env.MCP_MAX_SEARCH_RESULTS);
     let businessId: string;
     let includeInternal = false;
@@ -74,14 +86,7 @@ export class KnowledgeService {
     };
   }
 
-  async list(context: RequestContext, input: {
-    businessId: string;
-    status?: 'draft' | 'active' | 'deleted';
-    visibility?: 'public' | 'internal';
-    category?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<Record<string, unknown>> {
+  async list(context: RequestContext, input: KnowledgeListInput): Promise<KnowledgeListOutput> {
     const auth = this.requireAuthenticated(context);
     await this.auth.requireBusinessRole(
       auth.accessToken,
@@ -102,13 +107,7 @@ export class KnowledgeService {
     return { businessId: input.businessId, items };
   }
 
-  async prepareChange(context: RequestContext, input: {
-    businessId: string;
-    operation: Exclude<ChangeOperation, 'batch_create'>;
-    targetId?: string;
-    payload?: KnowledgePayload;
-    userInstruction: string;
-  }): Promise<Record<string, unknown>> {
+  async prepareChange(context: RequestContext, input: KnowledgePrepareChangeInput): Promise<KnowledgePrepareChangeOutput> {
     const auth = this.requireAuthenticated(context);
     await this.auth.requireBusinessRole(
       auth.accessToken,
@@ -117,19 +116,22 @@ export class KnowledgeService {
       ['owner', 'admin', 'editor']
     );
 
-    this.assertOperationShape(input.operation, input.targetId, input.payload);
+    const targetId = 'targetId' in input ? input.targetId : undefined;
+    const payload = 'payload' in input ? input.payload : undefined;
 
-    let targetSnapshot: Record<string, unknown> | undefined;
-    if (input.targetId) {
-      targetSnapshot = await this.knowledge.getItem(input.businessId, input.targetId);
+    this.assertOperationShape(input.operation, targetId, payload);
+
+    let targetSnapshot: KnowledgeTargetSnapshot | undefined;
+    if (targetId) {
+      targetSnapshot = await this.knowledge.getItem(input.businessId, targetId);
     }
 
     let guardrailResult = SAFE_EMPTY_GUARDRAIL;
-    let normalizedPayload: KnowledgePayload | undefined;
-    let conflicts: unknown[] = [];
+    let normalizedPayload: KnowledgeNormalizedPayload | undefined;
+    let conflicts: KnowledgeConflict[] = [];
 
-    if (input.payload) {
-      guardrailResult = validateKnowledgePayload(input.payload);
+    if (payload) {
+      guardrailResult = validateKnowledgePayload(payload);
       if (!guardrailResult.allowed || !guardrailResult.normalizedPayload) {
         throw new AppError(
           'GUARDRAIL_REJECTED',
@@ -142,13 +144,13 @@ export class KnowledgeService {
       conflicts = await this.knowledge.findPotentialConflicts(
         input.businessId,
         normalizedPayload,
-        input.targetId
+        targetId
       );
     }
 
     const confirmationToken = generateConfirmationToken();
     const expiresAt = new Date(Date.now() + env.MCP_DRAFT_TTL_MINUTES * 60_000).toISOString();
-    const proposedPayload: Record<string, unknown> = {
+    const proposedPayload = {
       userInstruction: input.userInstruction,
       ...(normalizedPayload ? { item: normalizedPayload } : {}),
       ...(targetSnapshot ? { targetSnapshot } : {}),
@@ -159,7 +161,7 @@ export class KnowledgeService {
       businessId: input.businessId,
       requestedBy: auth.userId,
       operation: input.operation,
-      ...(input.targetId ? { targetId: input.targetId } : {}),
+      ...(targetId ? { targetId } : {}),
       proposedPayload,
       guardrailResult,
       confirmationHash: hashConfirmationToken(confirmationToken),
@@ -172,7 +174,24 @@ export class KnowledgeService {
       confirmationToken,
       expiresAt: draft.expires_at,
       operation: input.operation,
-      preview: proposedPayload,
+      preview: input.operation === 'create'
+        ? {
+            userInstruction: proposedPayload.userInstruction,
+            item: normalizedPayload!,
+            conflicts
+          }
+        : input.operation === 'update'
+          ? {
+              userInstruction: proposedPayload.userInstruction,
+              item: normalizedPayload!,
+              targetSnapshot: targetSnapshot!,
+              conflicts
+            }
+          : {
+              userInstruction: proposedPayload.userInstruction,
+              targetSnapshot: targetSnapshot!,
+              conflicts
+            },
       warnings: [...guardrailResult.warnings, ...(conflicts.length > 0 ? [{
         code: 'POTENTIAL_CONFLICT',
         message: 'Similar active knowledge exists. Review the preview before confirming.',
@@ -181,10 +200,7 @@ export class KnowledgeService {
     };
   }
 
-  async commitChange(context: RequestContext, input: {
-    draftId: string;
-    confirmationToken: string;
-  }): Promise<Record<string, unknown>> {
+  async commitChange(context: RequestContext, input: KnowledgeCommitChangeInput): Promise<KnowledgeCommitChangeOutput> {
     const auth = this.requireAuthenticated(context);
     const draft = await this.knowledge.getDraft(input.draftId);
 
@@ -205,7 +221,7 @@ export class KnowledgeService {
     return { status: 'committed', ...result };
   }
 
-  async cancelChange(context: RequestContext, draftId: string): Promise<Record<string, unknown>> {
+  async cancelChange(context: RequestContext, draftId: string): Promise<KnowledgeCancelChangeOutput> {
     const auth = this.requireAuthenticated(context);
     const draft = await this.knowledge.getDraft(draftId);
     await this.auth.requireBusinessRole(
@@ -218,7 +234,7 @@ export class KnowledgeService {
     return { status: 'cancelled', draftId };
   }
 
-  async getOnboardingStatus(context: RequestContext, businessId: string): Promise<Record<string, unknown>> {
+  async getOnboardingStatus(context: RequestContext, businessId: string): Promise<OnboardingGetStatusOutput> {
     const auth = this.requireAuthenticated(context);
     await this.auth.requireBusinessRole(
       auth.accessToken,
@@ -229,11 +245,7 @@ export class KnowledgeService {
     return { businessId, ...(await this.knowledge.onboardingStatus(businessId)) };
   }
 
-  async prepareOnboarding(context: RequestContext, input: {
-    businessId: string;
-    assistantSettings: Record<string, unknown>;
-    facts: KnowledgePayload[];
-  }): Promise<Record<string, unknown>> {
+  async prepareOnboarding(context: RequestContext, input: OnboardingPrepareSubmissionInput): Promise<OnboardingPrepareSubmissionOutput> {
     const auth = this.requireAuthenticated(context);
     await this.auth.requireBusinessRole(
       auth.accessToken,
@@ -252,13 +264,26 @@ export class KnowledgeService {
       throw new AppError('GUARDRAIL_REJECTED', 'One or more onboarding facts were rejected', 422, { violations: rejected });
     }
 
-    const items = results.map(result => result.normalizedPayload!);
+    const items: KnowledgeNormalizedPayload[] = results.map(result => result.normalizedPayload!);
     const warnings = results.flatMap(result => result.warnings);
     const confirmationToken = generateConfirmationToken();
     const expiresAt = new Date(Date.now() + env.MCP_DRAFT_TTL_MINUTES * 60_000).toISOString();
     const guardrailResult: GuardrailResult = { allowed: true, violations: [], warnings };
+    const normalizedAssistantSettings: AssistantSettingsOutput = {
+      assistantName: input.assistantSettings.assistantName,
+      language: input.assistantSettings.language,
+      locale: input.assistantSettings.locale,
+      timezone: input.assistantSettings.timezone,
+      tone: input.assistantSettings.tone,
+      responseLength: input.assistantSettings.responseLength,
+      useEmojis: input.assistantSettings.useEmojis,
+      unknownAnswer: input.assistantSettings.unknownAnswer,
+      escalationMessage: input.assistantSettings.escalationMessage ?? null,
+      customInstructions: input.assistantSettings.customInstructions ?? null
+    };
+
     const proposedPayload = {
-      assistantSettings: input.assistantSettings,
+      assistantSettings: normalizedAssistantSettings,
       items
     };
 
@@ -282,11 +307,7 @@ export class KnowledgeService {
     };
   }
 
-  async listAudit(context: RequestContext, input: {
-    businessId: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<Record<string, unknown>> {
+  async listAudit(context: RequestContext, input: AuditListInput): Promise<AuditListOutput> {
     const auth = this.requireAuthenticated(context);
     await this.auth.requireBusinessRole(
       auth.accessToken,

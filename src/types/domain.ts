@@ -1,6 +1,13 @@
+import type {
+  BusinessGetContextOutput,
+  ChangeOperation as ContractChangeOperation,
+  KnowledgeNormalizedPayload,
+  KnowledgePayload as ContractKnowledgePayload
+} from '../contracts/index.js';
+
 export type OrganizationRole = 'owner' | 'admin' | 'editor' | 'viewer';
 export type KnowledgeVisibility = 'public' | 'internal';
-export type ChangeOperation = 'create' | 'update' | 'delete' | 'restore' | 'batch_create';
+export type ChangeOperation = ContractChangeOperation;
 
 export interface AuthenticatedUser {
   id: string;
@@ -15,34 +22,8 @@ export interface RequestContext {
   user?: AuthenticatedUser;
 }
 
-export interface BusinessContext {
-  businessId: string;
-  organizationId: string;
-  businessName: string;
-  businessSlug: string;
-  status: string;
-  assistantName: string;
-  language: string;
-  locale: string;
-  timezone: string;
-  tone: string;
-  responseLength: 'short' | 'medium' | 'detailed';
-  useEmojis: boolean;
-  unknownAnswer: string;
-  escalationMessage: string | null;
-  customInstructions: string | null;
-  onboardingStatus: 'pending' | 'in_progress' | 'completed';
-}
-
-export interface KnowledgePayload {
-  title: string;
-  content: string;
-  category: string;
-  visibility: KnowledgeVisibility;
-  metadata?: Record<string, unknown>;
-  validFrom?: string | null;
-  validUntil?: string | null;
-}
+export type BusinessContext = BusinessGetContextOutput;
+export type KnowledgePayload = ContractKnowledgePayload;
 
 export interface GuardrailIssue {
   code: string;
@@ -53,7 +34,7 @@ export interface GuardrailIssue {
 
 export interface GuardrailResult {
   allowed: boolean;
-  normalizedPayload?: KnowledgePayload;
+  normalizedPayload?: KnowledgeNormalizedPayload;
   violations: GuardrailIssue[];
   warnings: GuardrailIssue[];
 }

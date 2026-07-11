@@ -1,0 +1,22 @@
+{
+  "businessId": "11111111-1111-4111-8111-111111111111",
+  "items": [
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "category": "horarios",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
+      "visibility": "public",
+      "status": "active",
+      "metadata": {
+        "day": "saturday"
+      },
+      "valid_from": null,
+      "valid_until": null,
+      "version": 2,
+      "created_at": "2026-07-10T21:00:00.000Z",
+      "updated_at": "2026-07-10T22:00:00.000Z",
+      "deleted_at": null
+    }
+  ]
+}

@@ -1,19 +1,28 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  AuditListInputSchema,
+  AuditListOutputSchema,
+  BusinessGetContextInputSchema,
+  BusinessGetContextOutputSchema,
+  KnowledgeCancelChangeInputSchema,
+  KnowledgeCancelChangeOutputSchema,
+  KnowledgeCommitChangeInputSchema,
+  KnowledgeCommitChangeOutputSchema,
+  KnowledgeListInputSchema,
+  KnowledgeListOutputSchema,
+  KnowledgePrepareChangeInputSchema,
+  KnowledgePrepareChangeOutputSchema,
+  KnowledgeSearchInputSchema,
+  KnowledgeSearchOutputSchema,
+  OnboardingGetStatusInputSchema,
+  OnboardingGetStatusOutputSchema,
+  OnboardingPrepareSubmissionInputSchema,
+  OnboardingPrepareSubmissionOutputSchema
+} from '../contracts/index.js';
 import { BusinessService } from '../services/business-service.js';
 import { KnowledgeService } from '../services/knowledge-service.js';
 import type { RequestContext } from '../types/domain.js';
 import { errorResult, successResult } from './result.js';
-import {
-  AuditListSchema,
-  BusinessGetContextSchema,
-  KnowledgeCancelChangeSchema,
-  KnowledgeCommitChangeSchema,
-  KnowledgeListSchema,
-  KnowledgePrepareChangeSchema,
-  KnowledgeSearchSchema,
-  OnboardingPrepareSchema,
-  OnboardingStatusSchema
-} from './schemas.js';
 
 export function registerTools(server: McpServer, context: RequestContext): void {
   const business = new BusinessService();
@@ -24,11 +33,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'Get business assistant context',
       description: 'Returns the selected business identity and public response configuration. Public calls use x-widget-key; authenticated calls may provide businessId.',
-      inputSchema: BusinessGetContextSchema
+      inputSchema: BusinessGetContextInputSchema,
+      outputSchema: BusinessGetContextOutputSchema
     },
     async ({ businessId }) => {
       try {
-        return successResult(await business.getContext(context, businessId));
+        return successResult(BusinessGetContextOutputSchema, await business.getContext(context, businessId));
       } catch (error) {
         return errorResult(error);
       }
@@ -40,11 +50,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'Search business knowledge',
       description: 'Generic search over active knowledge. The agent should reformulate informal questions into useful search terms. It may infer the question intent, but must not infer the business answer.',
-      inputSchema: KnowledgeSearchSchema
+      inputSchema: KnowledgeSearchInputSchema,
+      outputSchema: KnowledgeSearchOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.search(context, input));
+        return successResult(KnowledgeSearchOutputSchema, await knowledge.search(context, input));
       } catch (error) {
         return errorResult(error);
       }
@@ -56,11 +67,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'List business knowledge',
       description: 'Authenticated administrative listing used to locate existing records before update, deletion, or restore.',
-      inputSchema: KnowledgeListSchema
+      inputSchema: KnowledgeListInputSchema,
+      outputSchema: KnowledgeListOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.list(context, input));
+        return successResult(KnowledgeListOutputSchema, await knowledge.list(context, input));
       } catch (error) {
         return errorResult(error);
       }
@@ -72,11 +84,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'Prepare knowledge change',
       description: 'Validates and previews a generic create, update, soft-delete, or restore operation. It never changes active knowledge directly and always returns a draft requiring explicit confirmation.',
-      inputSchema: KnowledgePrepareChangeSchema
+      inputSchema: KnowledgePrepareChangeInputSchema,
+      outputSchema: KnowledgePrepareChangeOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.prepareChange(context, input));
+        return successResult(KnowledgePrepareChangeOutputSchema, await knowledge.prepareChange(context, input));
       } catch (error) {
         return errorResult(error);
       }
@@ -88,11 +101,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'Commit confirmed knowledge change',
       description: 'Commits exactly one previously prepared draft. Call only after the human explicitly confirms the displayed preview.',
-      inputSchema: KnowledgeCommitChangeSchema
+      inputSchema: KnowledgeCommitChangeInputSchema,
+      outputSchema: KnowledgeCommitChangeOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.commitChange(context, input));
+        return successResult(KnowledgeCommitChangeOutputSchema, await knowledge.commitChange(context, input));
       } catch (error) {
         return errorResult(error);
       }
@@ -104,11 +118,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'Cancel knowledge change',
       description: 'Cancels a pending confirmation draft without modifying business knowledge.',
-      inputSchema: KnowledgeCancelChangeSchema
+      inputSchema: KnowledgeCancelChangeInputSchema,
+      outputSchema: KnowledgeCancelChangeOutputSchema
     },
     async ({ draftId }) => {
       try {
-        return successResult(await knowledge.cancelChange(context, draftId));
+        return successResult(KnowledgeCancelChangeOutputSchema, await knowledge.cancelChange(context, draftId));
       } catch (error) {
         return errorResult(error);
       }
@@ -119,12 +134,13 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     'onboarding_get_status',
     {
       title: 'Get business onboarding status',
-      description: 'Returns whether the business still needs the initial “Permitime conocer tu negocio” questionnaire and how many active facts are stored.',
-      inputSchema: OnboardingStatusSchema
+      description: 'Returns whether the business still needs the initial "Permitime conocer tu negocio" questionnaire and how many active facts are stored.',
+      inputSchema: OnboardingGetStatusInputSchema,
+      outputSchema: OnboardingGetStatusOutputSchema
     },
     async ({ businessId }) => {
       try {
-        return successResult(await knowledge.getOnboardingStatus(context, businessId));
+        return successResult(OnboardingGetStatusOutputSchema, await knowledge.getOnboardingStatus(context, businessId));
       } catch (error) {
         return errorResult(error);
       }
@@ -135,12 +151,13 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     'onboarding_prepare_submission',
     {
       title: 'Prepare initial business onboarding',
-      description: 'Validates assistant tone/settings plus 10–50 concrete business facts and creates one atomic confirmation draft.',
-      inputSchema: OnboardingPrepareSchema
+      description: 'Validates assistant tone/settings plus 10-50 concrete business facts and creates one atomic confirmation draft.',
+      inputSchema: OnboardingPrepareSubmissionInputSchema,
+      outputSchema: OnboardingPrepareSubmissionOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.prepareOnboarding(context, input));
+        return successResult(OnboardingPrepareSubmissionOutputSchema, await knowledge.prepareOnboarding(context, input));
       } catch (error) {
         return errorResult(error);
       }
@@ -152,11 +169,12 @@ export function registerTools(server: McpServer, context: RequestContext): void 
     {
       title: 'List knowledge audit events',
       description: 'Authenticated read-only access to the modification history of a business.',
-      inputSchema: AuditListSchema
+      inputSchema: AuditListInputSchema,
+      outputSchema: AuditListOutputSchema
     },
     async input => {
       try {
-        return successResult(await knowledge.listAudit(context, input));
+        return successResult(AuditListOutputSchema, await knowledge.listAudit(context, input));
       } catch (error) {
         return errorResult(error);
       }

@@ -18,7 +18,7 @@ El agente se encarga de interpretar lenguaje natural y redactar. Supabase persis
 
 ## Stack
 
-- Node.js 20+
+- Node.js 22+
 - TypeScript
 - `@modelcontextprotocol/sdk` v1.x
 - Streamable HTTP stateless con respuesta JSON

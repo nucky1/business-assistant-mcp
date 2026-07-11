@@ -1,3 +1,4 @@
+import type { KnowledgeNormalizedPayload } from '../contracts/index.js';
 import type { GuardrailIssue, GuardrailResult, KnowledgePayload } from '../types/domain.js';
 
 const HOSTILE_TERMS = [
@@ -35,7 +36,7 @@ function issue(code: string, message: string, field: string, match?: string): Gu
 }
 
 export function validateKnowledgePayload(payload: KnowledgePayload): GuardrailResult {
-  const normalizedPayload: KnowledgePayload = {
+  const normalizedPayload: KnowledgeNormalizedPayload = {
     ...payload,
     title: normalizeWhitespace(payload.title),
     content: normalizeWhitespace(payload.content),

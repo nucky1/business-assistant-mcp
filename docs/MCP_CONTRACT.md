@@ -15,38 +15,54 @@ Response mode: JSON
 | Header | Requerido | Uso |
 |---|---:|---|
 | `X-Internal-Service-Key` | Siempre | Autentica la API del agente frente al MCP. |
-| `X-Request-Id` | Recomendado | Correlación de logs y auditoría. El MCP genera uno si falta. |
-| `X-Widget-Key` | Consultas públicas | Determina el negocio sin aceptar `businessId` del visitante. |
-| `X-Client-Origin` | Widget con allowlist | Dominio real donde está incrustado el widget. |
-| `Authorization: Bearer <JWT>` | Administración | JWT de sesión emitido por Supabase Auth. |
+| `X-Request-Id` | Recomendado | Correlacion de logs y auditoria. El MCP genera uno si falta. |
+| `X-Widget-Key` | Consultas publicas | Determina el negocio sin aceptar `businessId` arbitrario. |
+| `X-Client-Origin` | Widget con allowlist | Dominio real donde esta embebido el widget. |
+| `Authorization: Bearer <JWT>` | Administracion | JWT de Supabase Auth para validacion de membresia y rol. |
 
-## Principios del contrato
+## Fuente oficial del contrato
 
-1. El agente puede inferir la intención, no la respuesta del negocio.
-2. Toda respuesta factual debe originarse en `knowledge_search`.
-3. Las mutaciones son siempre prepare → confirmación humana → commit.
-4. El `confirmationToken` nunca se inventa ni se vuelve a generar desde el agente.
-5. Un resultado `isError=true` nunca debe presentarse como operación exitosa.
-6. Las herramientas públicas no aceptan un tenant arbitrario: usan `X-Widget-Key`.
-7. Las herramientas administrativas aceptan `businessId`, pero el servidor valida membresía y rol.
+Los contratos publicos del servidor viven en `src/contracts`.
 
----
+Reglas vigentes:
 
-## 1. `business_get_context`
+1. Todos los inputs y outputs MCP se definen con Zod.
+2. Todos los outputs se validan en runtime antes de responder.
+3. `business_get_context` preserva el formato plano actual.
+4. `knowledge_search` preserva `rank`, no `score`.
+5. Las mutaciones siguen el flujo prepare -> confirmacion humana -> commit.
 
-Obtiene identidad y configuración conversacional.
+## Inconsistencias detectadas y preservadas por compatibilidad
 
-### Input
+El servidor ya exponia formatos mixtos. No se cambiaron silenciosamente:
+
+- `business_get_context` usa camelCase plano.
+- `knowledge_search` usa camelCase y `rank`.
+- `knowledge_list` expone items con claves snake_case: `valid_from`, `created_at`, `deleted_at`, etc.
+- `audit_list` expone eventos con claves snake_case: `actor_user_id`, `entity_type`, `before_data`, etc.
+- `knowledge_prepare_change.preview.targetSnapshot` tambien preserva snake_case porque refleja la fila administrativa real.
+
+El portfolio o cualquier otro cliente debe normalizar esos nombres internamente si necesita otra estructura.
+
+## Herramientas
+
+### `business_get_context`
+
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | Publica con `X-Widget-Key`, o administrativa con JWT cuando se envia `businessId` |
+| Roles permitidos | `owner`, `admin`, `editor`, `viewer` cuando se envia `businessId` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_INPUT`, `INTERNAL_ERROR` |
+
+Input:
 
 ```json
 {
-  "businessId": "uuid opcional; solo administración"
+  "businessId": "uuid opcional"
 }
 ```
 
-En modo público se omite `businessId` y se envía `X-Widget-Key`.
-
-### Output
+Output:
 
 ```json
 {
@@ -55,79 +71,78 @@ En modo público se omite `businessId` y se envía `X-Widget-Key`.
   "businessName": "ByteFix Demo",
   "businessSlug": "bytefix-demo",
   "status": "active",
-  "assistantName": "ByteFix Assistant",
+  "assistantName": "Asistente ByteFix",
   "language": "es",
   "locale": "es-AR",
   "timezone": "America/Argentina/San_Luis",
-  "tone": "técnico, cercano y breve",
+  "tone": "cercano, claro, profesional y breve",
   "responseLength": "short",
   "useEmojis": false,
-  "unknownAnswer": "No tengo esa información cargada actualmente.",
+  "unknownAnswer": "No tengo esa informacion cargada actualmente.",
   "escalationMessage": null,
   "customInstructions": null,
   "onboardingStatus": "completed"
 }
 ```
 
----
+### `knowledge_search`
 
-## 2. `knowledge_search`
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | Publica con `X-Widget-Key`, o administrativa con JWT cuando se envia `businessId` |
+| Roles permitidos | `owner`, `admin`, `editor`, `viewer` cuando se envia `businessId` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_INPUT`, `INTERNAL_ERROR` |
 
-Búsqueda genérica. No existen herramientas particulares para horarios, precios o políticas.
-
-### Input público
+Input:
 
 ```json
 {
-  "query": "horarios de atención del sábado y domingo",
+  "query": "horarios del sabado",
+  "businessId": "uuid opcional",
+  "includeInternal": false,
   "limit": 5
 }
 ```
 
-### Input administrativo
-
-```json
-{
-  "businessId": "uuid",
-  "query": "información sobre horarios del fin de semana",
-  "includeInternal": true,
-  "limit": 8
-}
-```
-
-### Output
+Output:
 
 ```json
 {
   "found": true,
   "businessId": "uuid",
-  "query": "horarios de atención del sábado y domingo",
-  "resultCount": 2,
+  "query": "horarios del sabado",
+  "resultCount": 1,
   "results": [
     {
       "id": "uuid",
       "category": "horarios",
-      "title": "Horario de los sábados",
-      "content": "Los sábados atendemos de 09:00 a 13:00.",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
       "visibility": "public",
-      "metadata": { "day": "saturday" },
+      "metadata": {},
       "validFrom": null,
       "validUntil": null,
-      "rank": 0.76
+      "rank": 1.42
     }
   ]
 }
 ```
 
-Si `found=false`, el agente debe usar el mensaje `unknownAnswer` del negocio y no completar la respuesta con conocimiento general.
+Invariantes:
 
----
+- `found === (results.length > 0)`
+- `resultCount === results.length`
+- `rank` es numero finito y no negativo
 
-## 3. `knowledge_list`
+### `knowledge_list`
 
-Lista administrativa para encontrar IDs antes de editar, eliminar o restaurar.
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor`, `viewer` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_INPUT`, `INTERNAL_ERROR` |
 
-### Input
+Input:
 
 ```json
 {
@@ -140,127 +155,178 @@ Lista administrativa para encontrar IDs antes de editar, eliminar o restaurar.
 }
 ```
 
-Roles: `owner`, `admin`, `editor`, `viewer`.
+Output:
 
----
+```json
+{
+  "businessId": "uuid",
+  "items": [
+    {
+      "id": "uuid",
+      "category": "horarios",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
+      "visibility": "public",
+      "status": "active",
+      "metadata": {},
+      "valid_from": null,
+      "valid_until": null,
+      "version": 2,
+      "created_at": "2026-07-10T21:00:00.000Z",
+      "updated_at": "2026-07-10T22:00:00.000Z",
+      "deleted_at": null
+    }
+  ]
+}
+```
 
-## 4. `knowledge_prepare_change`
+### `knowledge_prepare_change`
 
-Prepara una mutación sin aplicarla.
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_INPUT`, `GUARDRAIL_REJECTED`, `NOT_FOUND`, `INTERNAL_ERROR` |
 
-### Crear
+Input `create`:
 
 ```json
 {
   "businessId": "uuid",
   "operation": "create",
-  "userInstruction": "Agregá que los viernes cerramos a las 20.",
+  "userInstruction": "Agrega el horario del viernes.",
   "payload": {
-    "title": "Horario de los viernes",
+    "title": "Horario del viernes",
     "content": "Los viernes atendemos hasta las 20:00.",
     "category": "horarios",
     "visibility": "public",
-    "metadata": { "day": "friday" },
+    "metadata": {},
     "validFrom": null,
     "validUntil": null
   }
 }
 ```
 
-### Actualizar
+Input `update`:
 
 ```json
 {
   "businessId": "uuid",
   "operation": "update",
-  "targetId": "uuid del conocimiento existente",
-  "userInstruction": "Ahora los sábados cerramos a las 14.",
+  "targetId": "uuid",
+  "userInstruction": "Actualiza el horario del sabado.",
   "payload": {
-    "title": "Horario de los sábados",
-    "content": "Los sábados atendemos de 09:00 a 14:00.",
+    "title": "Horario de los sabados",
+    "content": "Los sabados atendemos de 09:00 a 14:00.",
     "category": "horarios",
     "visibility": "public",
-    "metadata": { "day": "saturday" }
+    "metadata": {},
+    "validFrom": null,
+    "validUntil": null
   }
 }
 ```
 
-### Borrado lógico
+Input `delete` y `restore`:
 
 ```json
 {
   "businessId": "uuid",
   "operation": "delete",
   "targetId": "uuid",
-  "userInstruction": "Eliminá esta promoción porque ya no está vigente."
+  "userInstruction": "Elimina esta promocion."
 }
 ```
 
-### Restaurar
-
-```json
-{
-  "businessId": "uuid",
-  "operation": "restore",
-  "targetId": "uuid",
-  "userInstruction": "Restaurá la política eliminada."
-}
-```
-
-### Output
+Output:
 
 ```json
 {
   "status": "requires_confirmation",
   "draftId": "uuid",
-  "confirmationToken": "token opaco de un solo uso",
-  "expiresAt": "2026-07-10T23:30:00.000Z",
+  "confirmationToken": "token opaco",
+  "expiresAt": "2026-07-11T15:00:00.000Z",
   "operation": "update",
   "preview": {
-    "userInstruction": "Ahora los sábados cerramos a las 14.",
-    "item": {},
-    "targetSnapshot": {},
+    "userInstruction": "Actualiza el horario del sabado.",
+    "item": {
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 14:00.",
+      "category": "horarios",
+      "visibility": "public",
+      "metadata": {},
+      "validFrom": null,
+      "validUntil": null
+    },
+    "targetSnapshot": {
+      "id": "uuid",
+      "business_id": "uuid",
+      "category": "horarios",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
+      "visibility": "public",
+      "status": "active",
+      "metadata": {},
+      "valid_from": null,
+      "valid_until": null,
+      "version": 2,
+      "created_by": "uuid",
+      "updated_by": "uuid",
+      "deleted_by": null,
+      "created_at": "2026-07-10T21:00:00.000Z",
+      "updated_at": "2026-07-10T22:00:00.000Z",
+      "deleted_at": null
+    },
     "conflicts": []
   },
   "warnings": []
 }
 ```
 
-Roles: `owner`, `admin`, `editor`.
+### `knowledge_commit_change`
 
-El frontend debe mostrar `preview` y asociar los botones Confirmar/Cancelar a ese `draftId` y `confirmationToken`.
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `EXPIRED`, `INTERNAL_ERROR` |
 
----
-
-## 5. `knowledge_commit_change`
-
-### Input
+Input:
 
 ```json
 {
   "draftId": "uuid",
-  "confirmationToken": "token devuelto por prepare"
+  "confirmationToken": "token opaco"
 }
 ```
 
-### Output
+Output real del RPC:
 
 ```json
 {
   "status": "committed",
   "draftId": "uuid",
   "businessId": "uuid",
-  "operation": "update",
-  "knowledgeItemId": "uuid",
-  "createdIds": []
+  "operation": "batch_create",
+  "knowledgeItemId": null,
+  "createdIds": ["uuid", "uuid"]
 }
 ```
 
-El servidor vuelve a validar usuario, rol, propietario del draft, expiración, token y tenant.
+Notas:
 
----
+- `operation` puede ser `create`, `update`, `delete`, `restore` o `batch_create`.
+- En `batch_create`, `knowledgeItemId` puede ser `null`.
 
-## 6. `knowledge_cancel_change`
+### `knowledge_cancel_change`
+
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INTERNAL_ERROR` |
+
+Input:
 
 ```json
 {
@@ -277,9 +343,15 @@ Output:
 }
 ```
 
----
+### `onboarding_get_status`
 
-## 7. `onboarding_get_status`
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor`, `viewer` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR` |
+
+Input:
 
 ```json
 {
@@ -287,56 +359,93 @@ Output:
 }
 ```
 
+Output:
+
 ```json
 {
   "businessId": "uuid",
-  "status": "pending",
-  "activeKnowledgeCount": 0
+  "status": "completed",
+  "activeKnowledgeCount": 12
 }
 ```
 
-El agente inicia “Permitirme conocer tu negocio” cuando no existe conocimiento activo o el estado no es `completed`.
+### `onboarding_prepare_submission`
 
----
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_INPUT`, `GUARDRAIL_REJECTED`, `INTERNAL_ERROR` |
 
-## 8. `onboarding_prepare_submission`
-
-Prepara en un único draft la configuración del tono y entre 10 y 50 datos concretos.
-
-### Input abreviado
+Input:
 
 ```json
 {
   "businessId": "uuid",
   "assistantSettings": {
-    "assistantName": "ByteFix Assistant",
+    "assistantName": "Asistente ByteFix",
     "language": "es",
     "locale": "es-AR",
     "timezone": "America/Argentina/San_Luis",
-    "tone": "técnico, amable y breve",
-    "responseLength": "short",
+    "tone": "cercano, claro, profesional y breve",
+    "responseLength": "medium",
     "useEmojis": false,
-    "unknownAnswer": "No tengo esa información cargada actualmente.",
-    "escalationMessage": "Escribinos por WhatsApp para confirmarlo.",
+    "unknownAnswer": "No tengo esa informacion cargada actualmente.",
+    "escalationMessage": null,
     "customInstructions": null
   },
   "facts": [
     {
-      "title": "Horario de lunes a viernes",
-      "content": "Atendemos de 09:00 a 18:00.",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
       "category": "horarios",
       "visibility": "public",
-      "metadata": {}
+      "metadata": {},
+      "validFrom": null,
+      "validUntil": null
     }
   ]
 }
 ```
 
-El array real debe contener al menos 10 elementos. El commit crea todos los datos y marca onboarding como `completed` de forma atómica.
+El array `facts` debe contener entre 10 y 50 elementos.
 
----
+Output:
 
-## 9. `audit_list`
+```json
+{
+  "status": "requires_confirmation",
+  "draftId": "uuid",
+  "confirmationToken": "token opaco",
+  "expiresAt": "2026-07-11T15:00:00.000Z",
+  "preview": {
+    "assistantSettings": {
+      "assistantName": "Asistente ByteFix",
+      "language": "es",
+      "locale": "es-AR",
+      "timezone": "America/Argentina/San_Luis",
+      "tone": "cercano, claro, profesional y breve",
+      "responseLength": "medium",
+      "useEmojis": false,
+      "unknownAnswer": "No tengo esa informacion cargada actualmente.",
+      "escalationMessage": null,
+      "customInstructions": null
+    },
+    "items": []
+  },
+  "warnings": []
+}
+```
+
+### `audit_list`
+
+| Campo | Valor |
+|---|---|
+| Autenticacion requerida | JWT |
+| Roles permitidos | `owner`, `admin`, `editor`, `viewer` |
+| Errores principales | `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_INPUT`, `INTERNAL_ERROR` |
+
+Input:
 
 ```json
 {
@@ -346,27 +455,51 @@ El array real debe contener al menos 10 elementos. El commit crea todos los dato
 }
 ```
 
-Devuelve actor, acción, snapshot anterior, snapshot posterior, `requestId` y fecha.
+Output:
 
----
+```json
+{
+  "businessId": "uuid",
+  "events": [
+    {
+      "id": "uuid",
+      "actor_user_id": "uuid",
+      "action": "knowledge.update",
+      "entity_type": "knowledge_item",
+      "entity_id": "uuid",
+      "before_data": {},
+      "after_data": {},
+      "request_id": "uuid",
+      "created_at": "2026-07-11T14:00:00.000Z"
+    }
+  ]
+}
+```
 
-## Error estándar de herramienta
+## Error estandar de herramienta
+
+Respuesta MCP de error:
 
 ```json
 {
   "ok": false,
   "error": {
-    "code": "GUARDRAIL_REJECTED",
-    "message": "The proposed knowledge change was rejected by guardrails",
+    "code": "FORBIDDEN",
+    "message": "Denied",
     "details": {
-      "violations": [],
-      "warnings": []
+      "reason": "role"
     }
   }
 }
 ```
 
-Códigos posibles:
+Reglas:
+
+- La respuesta MCP se devuelve con `isError: true`.
+- `INTERNAL_ERROR` se sanitiza y no expone detalles internos ni errores de Supabase.
+- `details` puede ser `null`.
+
+Codigos:
 
 ```text
 UNAUTHORIZED

@@ -149,7 +149,8 @@ create index if not exists knowledge_items_tenant_idx
 create index if not exists knowledge_items_search_idx
   on public.knowledge_items using gin(search_document);
 create index if not exists knowledge_items_title_trgm_idx
-  on public.knowledge_items using gin(title gin_trgm_ops);
+  on public.knowledge_items
+  using gin (title extensions.gin_trgm_ops);
 create index if not exists knowledge_change_drafts_user_idx
   on public.knowledge_change_drafts(requested_by, status, expires_at);
 create index if not exists audit_events_business_date_idx
@@ -341,7 +342,7 @@ as $$
     k.valid_until,
     greatest(
       ts_rank_cd(k.search_document, q.tsq),
-      similarity(lower(k.title || ' ' || k.content), lower(p_query))
+      extensions.similarity(lower(k.title || ' ' || k.content), lower(p_query))
     )::real as rank
   from public.knowledge_items k
   cross join query_input q
@@ -352,7 +353,7 @@ as $$
     and (k.valid_until is null or k.valid_until > now())
     and (
       k.search_document @@ q.tsq
-      or similarity(lower(k.title || ' ' || k.content), lower(p_query)) >= 0.10
+      or extensions.similarity(lower(k.title || ' ' || k.content), lower(p_query)) >= 0.10
     )
   order by rank desc, k.updated_at desc
   limit greatest(1, least(coalesce(p_limit, 5), 20));

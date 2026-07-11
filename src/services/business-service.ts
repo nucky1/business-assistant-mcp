@@ -1,13 +1,14 @@
 import { AuthService } from '../auth/auth-service.js';
+import type { BusinessGetContextOutput } from '../contracts/index.js';
 import { AppError } from '../errors/app-error.js';
 import { BusinessRepository } from '../repositories/business-repository.js';
-import type { BusinessContext, RequestContext } from '../types/domain.js';
+import type { RequestContext } from '../types/domain.js';
 
 export class BusinessService {
   private readonly auth = new AuthService();
   private readonly businesses = new BusinessRepository();
 
-  async getContext(context: RequestContext, businessId?: string): Promise<BusinessContext> {
+  async getContext(context: RequestContext, businessId?: string): Promise<BusinessGetContextOutput> {
     if (businessId) {
       if (!context.user || !context.authToken) {
         throw new AppError('UNAUTHORIZED', 'Authentication is required when businessId is provided', 401);

@@ -1,18 +1,15 @@
 import { supabaseAdmin } from '../db/clients.js';
+import type {
+  AuditEvent,
+  KnowledgeCommitChangeOutput,
+  KnowledgeConflict,
+  KnowledgeListItem,
+  KnowledgeSearchResultItem,
+  KnowledgeTargetSnapshot,
+  OnboardingGetStatusOutput
+} from '../contracts/index.js';
 import { AppError } from '../errors/app-error.js';
 import type { ChangeOperation, GuardrailResult, KnowledgePayload } from '../types/domain.js';
-
-export interface KnowledgeSearchResult {
-  id: string;
-  category: string;
-  title: string;
-  content: string;
-  visibility: 'public' | 'internal';
-  metadata: Record<string, unknown>;
-  validFrom: string | null;
-  validUntil: string | null;
-  rank: number;
-}
 
 export interface DraftRecord {
   id: string;
@@ -27,13 +24,93 @@ export interface DraftRecord {
   expires_at: string;
 }
 
+interface KnowledgeSearchRow {
+  id: string;
+  category: string;
+  title: string;
+  content: string;
+  visibility: 'public' | 'internal';
+  metadata: Record<string, unknown> | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  rank: number | string | null;
+}
+
+interface KnowledgeListRow {
+  id: string;
+  category: string;
+  title: string;
+  content: string;
+  visibility: 'public' | 'internal';
+  status: 'draft' | 'active' | 'deleted';
+  metadata: Record<string, unknown> | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface KnowledgeSnapshotRow {
+  id: string;
+  business_id: string;
+  category: string;
+  title: string;
+  content: string;
+  visibility: 'public' | 'internal';
+  status: 'draft' | 'active' | 'deleted';
+  metadata: Record<string, unknown> | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  version: number;
+  created_by: string;
+  updated_by: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface KnowledgeConflictRow {
+  id: string;
+  title: string;
+  content: string;
+  category: string;
+  status: 'draft' | 'active' | 'deleted';
+}
+
+interface CommitDraftRow {
+  draftId: string;
+  businessId: string;
+  operation: ChangeOperation;
+  knowledgeItemId: string | null;
+  createdIds: string[] | null;
+}
+
+interface OnboardingStatusRow {
+  onboarding_status: OnboardingGetStatusOutput['status'];
+}
+
+interface AuditEventRow {
+  id: string;
+  actor_user_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  before_data: unknown | null;
+  after_data: unknown | null;
+  request_id: string | null;
+  created_at: string;
+}
+
 export class KnowledgeRepository {
   async search(params: {
     businessId: string;
     query: string;
     limit: number;
     includeInternal: boolean;
-  }): Promise<KnowledgeSearchResult[]> {
+  }): Promise<KnowledgeSearchResultItem[]> {
     const { data, error } = await supabaseAdmin.rpc('mcp_search_knowledge', {
       p_business_id: params.businessId,
       p_query: params.query,
@@ -42,15 +119,15 @@ export class KnowledgeRepository {
     });
 
     if (error) throw new AppError('INTERNAL_ERROR', 'Knowledge search failed', 500, error);
-    return (data ?? []).map((row: Record<string, unknown>) => ({
-      id: row.id as string,
-      category: row.category as string,
-      title: row.title as string,
-      content: row.content as string,
-      visibility: row.visibility as 'public' | 'internal',
-      metadata: (row.metadata ?? {}) as Record<string, unknown>,
-      validFrom: (row.valid_from as string | null) ?? null,
-      validUntil: (row.valid_until as string | null) ?? null,
+    return ((data ?? []) as KnowledgeSearchRow[]).map(row => ({
+      id: row.id,
+      category: row.category,
+      title: row.title,
+      content: row.content,
+      visibility: row.visibility,
+      metadata: row.metadata ?? {},
+      validFrom: row.valid_from ?? null,
+      validUntil: row.valid_until ?? null,
       rank: Number(row.rank ?? 0)
     }));
   }
@@ -62,7 +139,7 @@ export class KnowledgeRepository {
     category?: string;
     limit: number;
     offset: number;
-  }): Promise<unknown[]> {
+  }): Promise<KnowledgeListItem[]> {
     let query = supabaseAdmin
       .from('knowledge_items')
       .select('id, category, title, content, visibility, status, metadata, valid_from, valid_until, version, created_at, updated_at, deleted_at')
@@ -76,23 +153,55 @@ export class KnowledgeRepository {
 
     const { data, error } = await query;
     if (error) throw new AppError('INTERNAL_ERROR', 'Unable to list knowledge', 500, error);
-    return data ?? [];
+    return ((data ?? []) as KnowledgeListRow[]).map(row => ({
+      id: row.id,
+      category: row.category,
+      title: row.title,
+      content: row.content,
+      visibility: row.visibility,
+      status: row.status,
+      metadata: row.metadata ?? {},
+      valid_from: row.valid_from ?? null,
+      valid_until: row.valid_until ?? null,
+      version: row.version,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      deleted_at: row.deleted_at ?? null
+    }));
   }
 
-  async getItem(businessId: string, itemId: string): Promise<Record<string, unknown>> {
+  async getItem(businessId: string, itemId: string): Promise<KnowledgeTargetSnapshot> {
     const { data, error } = await supabaseAdmin
       .from('knowledge_items')
-      .select('*')
+      .select('id, business_id, category, title, content, visibility, status, metadata, valid_from, valid_until, version, created_by, updated_by, deleted_by, created_at, updated_at, deleted_at')
       .eq('business_id', businessId)
       .eq('id', itemId)
-      .maybeSingle();
+      .maybeSingle<KnowledgeSnapshotRow>();
 
     if (error) throw new AppError('INTERNAL_ERROR', 'Unable to load knowledge item', 500, error);
     if (!data) throw new AppError('NOT_FOUND', 'Knowledge item was not found in this business', 404);
-    return data;
+    return {
+      id: data.id,
+      business_id: data.business_id,
+      category: data.category,
+      title: data.title,
+      content: data.content,
+      visibility: data.visibility,
+      status: data.status,
+      metadata: data.metadata ?? {},
+      valid_from: data.valid_from ?? null,
+      valid_until: data.valid_until ?? null,
+      version: data.version,
+      created_by: data.created_by,
+      updated_by: data.updated_by,
+      deleted_by: data.deleted_by,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      deleted_at: data.deleted_at ?? null
+    };
   }
 
-  async findPotentialConflicts(businessId: string, payload: KnowledgePayload, excludeId?: string): Promise<unknown[]> {
+  async findPotentialConflicts(businessId: string, payload: KnowledgePayload, excludeId?: string): Promise<KnowledgeConflict[]> {
     let query = supabaseAdmin
       .from('knowledge_items')
       .select('id, title, content, category, status')
@@ -105,7 +214,13 @@ export class KnowledgeRepository {
     if (excludeId) query = query.neq('id', excludeId);
     const { data, error } = await query;
     if (error) throw new AppError('INTERNAL_ERROR', 'Unable to check knowledge conflicts', 500, error);
-    return data ?? [];
+    return ((data ?? []) as KnowledgeConflictRow[]).map(row => ({
+      id: row.id,
+      title: row.title,
+      content: row.content,
+      category: row.category,
+      status: row.status
+    }));
   }
 
   async createDraft(params: {
@@ -169,7 +284,7 @@ export class KnowledgeRepository {
     confirmationHash: string;
     actorUserId: string;
     requestId: string;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<Omit<KnowledgeCommitChangeOutput, 'status'>> {
     const { data, error } = await supabaseAdmin.rpc('mcp_commit_knowledge_change', {
       p_draft_id: params.draftId,
       p_confirmation_hash: params.confirmationHash,
@@ -184,10 +299,17 @@ export class KnowledgeRepository {
       throw new AppError('CONFLICT', message, 409, error);
     }
 
-    return (data ?? {}) as Record<string, unknown>;
+    const result = (data ?? {}) as CommitDraftRow;
+    return {
+      draftId: result.draftId,
+      businessId: result.businessId,
+      operation: result.operation,
+      knowledgeItemId: result.knowledgeItemId ?? null,
+      createdIds: result.createdIds ?? []
+    };
   }
 
-  async onboardingStatus(businessId: string): Promise<{ status: string; activeKnowledgeCount: number }> {
+  async onboardingStatus(businessId: string): Promise<Omit<OnboardingGetStatusOutput, 'businessId'>> {
     const [{ count, error: countError }, { data: settings, error: settingsError }] = await Promise.all([
       supabaseAdmin
         .from('knowledge_items')
@@ -198,17 +320,17 @@ export class KnowledgeRepository {
         .from('business_assistant_settings')
         .select('onboarding_status')
         .eq('business_id', businessId)
-        .single()
+        .single<OnboardingStatusRow>()
     ]);
 
     if (countError || settingsError) {
       throw new AppError('INTERNAL_ERROR', 'Unable to read onboarding status', 500, { countError, settingsError });
     }
 
-    return { status: settings.onboarding_status as string, activeKnowledgeCount: count ?? 0 };
+    return { status: settings.onboarding_status, activeKnowledgeCount: count ?? 0 };
   }
 
-  async listAudit(businessId: string, limit: number, offset: number): Promise<unknown[]> {
+  async listAudit(businessId: string, limit: number, offset: number): Promise<AuditEvent[]> {
     const { data, error } = await supabaseAdmin
       .from('audit_events')
       .select('id, actor_user_id, action, entity_type, entity_id, before_data, after_data, request_id, created_at')
@@ -217,6 +339,16 @@ export class KnowledgeRepository {
       .range(offset, offset + limit - 1);
 
     if (error) throw new AppError('INTERNAL_ERROR', 'Unable to list audit events', 500, error);
-    return data ?? [];
+    return ((data ?? []) as AuditEventRow[]).map(row => ({
+      id: row.id,
+      actor_user_id: row.actor_user_id,
+      action: row.action,
+      entity_type: row.entity_type,
+      entity_id: row.entity_id,
+      before_data: row.before_data,
+      after_data: row.after_data,
+      request_id: row.request_id,
+      created_at: row.created_at
+    }));
   }
 }

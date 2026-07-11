@@ -22,6 +22,6 @@ export class AppError extends Error {
 
 export function toAppError(error: unknown): AppError {
   if (error instanceof AppError) return error;
-  if (error instanceof Error) return new AppError('INTERNAL_ERROR', error.message, 500);
+  if (error instanceof Error) return new AppError('INTERNAL_ERROR', 'Unexpected internal error', 500);
   return new AppError('INTERNAL_ERROR', 'Unexpected internal error', 500);
 }

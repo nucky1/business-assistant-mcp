@@ -1,0 +1,18 @@
+{
+  "businessId": "11111111-1111-4111-8111-111111111111",
+  "organizationId": "22222222-2222-4222-8222-222222222222",
+  "businessName": "ByteFix Demo",
+  "businessSlug": "bytefix-demo",
+  "status": "active",
+  "assistantName": "Asistente ByteFix",
+  "language": "es",
+  "locale": "es-AR",
+  "timezone": "America/Argentina/San_Luis",
+  "tone": "cercano, claro, profesional y breve",
+  "responseLength": "short",
+  "useEmojis": false,
+  "unknownAnswer": "No tengo esa informacion cargada actualmente.",
+  "escalationMessage": null,
+  "customInstructions": null,
+  "onboardingStatus": "completed"
+}

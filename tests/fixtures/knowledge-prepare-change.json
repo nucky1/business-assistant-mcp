@@ -1,0 +1,44 @@
+{
+  "status": "requires_confirmation",
+  "draftId": "44444444-4444-4444-8444-444444444444",
+  "confirmationToken": "abcdefghijklmnopqrstuvwxyz123456",
+  "expiresAt": "2026-07-11T15:00:00.000Z",
+  "operation": "update",
+  "preview": {
+    "userInstruction": "Actualiza el horario del sabado.",
+    "item": {
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 14:00.",
+      "category": "horarios",
+      "visibility": "public",
+      "metadata": {
+        "day": "saturday"
+      },
+      "validFrom": null,
+      "validUntil": null
+    },
+    "targetSnapshot": {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "business_id": "11111111-1111-4111-8111-111111111111",
+      "category": "horarios",
+      "title": "Horario de los sabados",
+      "content": "Los sabados atendemos de 09:00 a 13:00.",
+      "visibility": "public",
+      "status": "active",
+      "metadata": {
+        "day": "saturday"
+      },
+      "valid_from": null,
+      "valid_until": null,
+      "version": 2,
+      "created_by": "55555555-5555-4555-8555-555555555555",
+      "updated_by": "55555555-5555-4555-8555-555555555555",
+      "deleted_by": null,
+      "created_at": "2026-07-10T21:00:00.000Z",
+      "updated_at": "2026-07-10T22:00:00.000Z",
+      "deleted_at": null
+    },
+    "conflicts": []
+  },
+  "warnings": []
+}

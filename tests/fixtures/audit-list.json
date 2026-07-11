@@ -1,0 +1,22 @@
+{
+  "businessId": "11111111-1111-4111-8111-111111111111",
+  "events": [
+    {
+      "id": "99999999-9999-4999-8999-999999999999",
+      "actor_user_id": "55555555-5555-4555-8555-555555555555",
+      "action": "knowledge.update",
+      "entity_type": "knowledge_item",
+      "entity_id": "33333333-3333-4333-8333-333333333333",
+      "before_data": {
+        "title": "Horario de los sabados",
+        "content": "Los sabados atendemos de 09:00 a 13:00."
+      },
+      "after_data": {
+        "title": "Horario de los sabados",
+        "content": "Los sabados atendemos de 09:00 a 14:00."
+      },
+      "request_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "created_at": "2026-07-11T14:00:00.000Z"
+    }
+  ]
+}
