@@ -1,11 +1,14 @@
 export type ErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'ORIGIN_NOT_ALLOWED'
   | 'NOT_FOUND'
   | 'INVALID_INPUT'
+  | 'INVALID_LEAD'
   | 'GUARDRAIL_REJECTED'
   | 'CONFLICT'
   | 'EXPIRED'
+  | 'RATE_LIMITED'
   | 'INTERNAL_ERROR';
 
 export class AppError extends Error {

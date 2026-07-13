@@ -20,6 +20,78 @@ Response mode: JSON
 | `X-Client-Origin` | Widget con allowlist | Dominio real donde esta embebido el widget. |
 | `Authorization: Bearer <JWT>` | Administracion | JWT de Supabase Auth para validacion de membresia y rol. |
 
+## Endpoint REST privado
+
+`POST /leads` no es una herramienta MCP disponible para el modelo.
+
+Es un endpoint REST server-to-server, pensado unicamente para el backend del portfolio.
+
+Headers requeridos:
+
+| Header | Requerido | Uso |
+|---|---:|---|
+| `X-Internal-Service-Key` | Si | Autentica al backend llamador. |
+| `X-Widget-Key` | Si | Resuelve widget, negocio y organizacion. |
+| `X-Client-Origin` | Si | Se valida contra la allowlist del widget. |
+
+Input:
+
+```json
+{
+  "intent": "get_assistant",
+  "name": "Nicolas",
+  "contact": "correo@example.com",
+  "businessName": "ByteFix Demo",
+  "message": "Quiero automatizar respuestas.",
+  "sourcePath": "/trabajo/asistente-ia-negocios",
+  "website": "",
+  "formStartedAt": 1720000000000
+}
+```
+
+Reglas:
+
+- body estricto, sin propiedades desconocidas
+- `intent`: `get_assistant` o `quote`
+- `name`, `contact`, `businessName`: se validan con trim y longitud minima
+- `message`: opcional, maximo 2000 caracteres
+- `sourcePath`: opcional, maximo 500 caracteres
+- `website`: honeypot, debe llegar vacio
+- `formStartedAt`: timestamp entero positivo
+- se rechazan envios demasiado rapidos
+- el endpoint resuelve `organization_id`, `business_id` y `widget_installation_id` desde `X-Widget-Key`
+- rate limit: 10 solicitudes cada 10 minutos por widget
+
+Output de exito:
+
+```json
+{
+  "ok": true
+}
+```
+
+Errores publicos:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "INVALID_LEAD",
+    "message": "No pudimos registrar la solicitud."
+  }
+}
+```
+
+Codigos REST:
+
+```text
+400 INVALID_LEAD
+401 UNAUTHORIZED
+403 ORIGIN_NOT_ALLOWED
+429 RATE_LIMITED
+500 INTERNAL_ERROR
+```
+
 ## Fuente oficial del contrato
 
 Los contratos publicos del servidor viven en `src/contracts`.

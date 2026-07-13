@@ -4,6 +4,7 @@ import type { BusinessContext } from '../types/domain.js';
 import { originMatches } from '../utils/origin.js';
 
 interface WidgetRow {
+  id: string;
   business_id: string;
   allowed_origins: string[] | null;
   enabled: boolean;
@@ -31,26 +32,36 @@ interface SettingsRow {
   onboarding_status: 'pending' | 'in_progress' | 'completed';
 }
 
+export interface WidgetResolution {
+  widgetInstallationId: string;
+  businessId: string;
+  organizationId: string;
+}
+
 export class BusinessRepository {
   async resolveFromWidget(widgetKey: string, clientOrigin?: string): Promise<BusinessContext> {
-    const { data: widget, error: widgetError } = await supabaseAdmin
-      .from('widget_installations')
-      .select('business_id, allowed_origins, enabled')
-      .eq('public_key', widgetKey)
-      .eq('enabled', true)
-      .maybeSingle<WidgetRow>();
+    const widget = await this.getWidgetInstallation(widgetKey, clientOrigin, 'FORBIDDEN');
+    return this.getContext(widget.business_id);
+  }
 
-    if (widgetError) throw new AppError('INTERNAL_ERROR', 'Unable to resolve widget', 500, widgetError);
-    if (!widget) throw new AppError('NOT_FOUND', 'Widget is invalid or disabled', 404);
+  async resolveLeadTarget(widgetKey: string, clientOrigin?: string): Promise<WidgetResolution> {
+    const widget = await this.getWidgetInstallation(widgetKey, clientOrigin, 'ORIGIN_NOT_ALLOWED');
+    const { data: business, error: businessError } = await supabaseAdmin
+      .from('businesses')
+      .select('id, organization_id, status')
+      .eq('id', widget.business_id)
+      .maybeSingle<BusinessRow>();
 
-    const allowedOrigins = widget.allowed_origins ?? [];
-    if (allowedOrigins.length > 0) {
-      if (!clientOrigin || !originMatches(clientOrigin, allowedOrigins)) {
-        throw new AppError('FORBIDDEN', 'Widget is not allowed on this origin', 403);
-      }
+    if (businessError) throw new AppError('INTERNAL_ERROR', 'Unable to load business target', 500, businessError);
+    if (!business || business.status !== 'active') {
+      throw new AppError('NOT_FOUND', 'Business is not active', 404);
     }
 
-    return this.getContext(widget.business_id);
+    return {
+      widgetInstallationId: widget.id,
+      businessId: business.id,
+      organizationId: business.organization_id
+    };
   }
 
   async getContext(businessId: string): Promise<BusinessContext> {
@@ -92,5 +103,30 @@ export class BusinessRepository {
       customInstructions: settings.custom_instructions,
       onboardingStatus: settings.onboarding_status
     };
+  }
+
+  private async getWidgetInstallation(
+    widgetKey: string,
+    clientOrigin: string | undefined,
+    originErrorCode: 'FORBIDDEN' | 'ORIGIN_NOT_ALLOWED'
+  ): Promise<WidgetRow> {
+    const { data: widget, error: widgetError } = await supabaseAdmin
+      .from('widget_installations')
+      .select('id, business_id, allowed_origins, enabled')
+      .eq('public_key', widgetKey)
+      .eq('enabled', true)
+      .maybeSingle<WidgetRow>();
+
+    if (widgetError) throw new AppError('INTERNAL_ERROR', 'Unable to resolve widget', 500, widgetError);
+    if (!widget) throw new AppError('NOT_FOUND', 'Widget is invalid or disabled', 404);
+
+    const allowedOrigins = widget.allowed_origins ?? [];
+    if (allowedOrigins.length > 0) {
+      if (!clientOrigin || !originMatches(clientOrigin, allowedOrigins)) {
+        throw new AppError(originErrorCode, 'Widget is not allowed on this origin', 403);
+      }
+    }
+
+    return widget;
   }
 }
